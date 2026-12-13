@@ -60,7 +60,7 @@ def linear_igrads(x_ptr, w_ptr, b_ptr, xgrad_ptr,
     o_mask = offs_o < O
 
     #load slice w[bk, bo]
-    w_ptrs = w_ptr + offs_k * swk + offs_o * swo
+    w_ptrs = w_ptr + offs_k[:, None] * swk + offs_o[None, :] * swo
     w_vals = tl.load(w_ptrs, mask=k_mask[:, None] & o_mask[None, :], other=0.0)
 
     #store to xgrad
@@ -95,6 +95,9 @@ def linear_wgrads(x_ptr, w_ptr, b_ptr, wgrad_ptr, bgrad_ptr,
     tl.store(wgrad_ptrs, x_vals, mask=n_mask[:, None] & k_mask[None, :])
 
     #store to bgrad
-    bgrad_ptrs = bgrad_ptr + offs_n * sbgn
-    bgrad_vals = tl.ones((BN, ), dtype=bgrad_ptr.dtype.element_ty)
-    tl.store(bgrad_ptrs, bgrad_vals, mask=n_mask)
+    #this is janky, but just as a proof of concept that it all can be done on GPU with triton
+    if pid_y == 0: #if on the 0th block along K dim
+        bgrad_ptrs = bgrad_ptr + offs_n[:, None] * sbgn + offs_k[None, :] * swgk
+        bgrad_vals = tl.full((BN, BK), 1, dtype=bgrad_ptr.dtype.element_ty)
+        bgrad_mask = n_mask[:, None] & (offs_k[None, :] == 0) #mask out all threads except for k=0
+        tl.store(bgrad_ptrs, bgrad_vals, mask=bgrad_mask)
